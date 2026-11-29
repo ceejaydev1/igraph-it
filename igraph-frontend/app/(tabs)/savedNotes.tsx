@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Svg, Path, Rect, Circle, Defs, Pattern } from 'react-native-svg';
+import { Svg, Path, Rect, Circle, Defs, Pattern, G, RadialGradient, Stop } from 'react-native-svg';
 import { useNotes, LearningNote } from '../../contexts/NotesContext';
 import { usePageTitle } from '../../utils/usePageTitle';
 
@@ -85,10 +85,47 @@ const BackIcon = () => (
   </Svg>
 );
 
-const EmptyNotesIcon = () => (
-  <Svg width={80} height={80} viewBox="0 0 24 24" fill="none">
-    <Rect x="3" y="3" width="18" height="18" rx="2" stroke="#cbd5e1" strokeWidth={1.5} />
-    <Path d="M8 8h8M8 12h6M8 16h4" stroke="#cbd5e1" strokeWidth={1.5} strokeLinecap="round" />
+// Empty-state illustration: an empty box with a ghosted (dashed) note card
+// hovering above it, and a pencil waiting to write the first note.
+const EmptyNotesIllustration = () => (
+  <Svg width={220} height={158} viewBox="0 8 240 172" fill="none">
+    <Defs>
+      <RadialGradient id="emptyNotesBg" cx="50%" cy="50%" r="50%">
+        <Stop offset="0%" stopColor="#e0e7ff" stopOpacity={0.9} />
+        <Stop offset="100%" stopColor="#eef2ff" stopOpacity={0} />
+      </RadialGradient>
+    </Defs>
+    <Circle cx={120} cy={96} r={84} fill="url(#emptyNotesBg)" />
+
+    {/* the empty box: nothing inside */}
+    <Rect x={72} y={170} width={96} height={6} rx={3} fill="#c7d2fe" opacity={0.4} />
+    <Path d="M62 116L78 98H162L178 116Z" fill="#e0e7ff" stroke="#dbe4ff" strokeWidth={1.5} strokeLinejoin="round" />
+    <Path d="M70 116L84 103H156L170 116Z" fill="#c7d2fe" opacity={0.45} />
+    <Path d="M62 116H178V162a8 8 0 01-8 8H70a8 8 0 01-8-8Z" fill="#ffffff" stroke="#dbe4ff" strokeWidth={1.5} strokeLinejoin="round" />
+    <Rect x={104} y={132} width={32} height={8} rx={4} fill="#eef2ff" />
+
+    {/* ghost note card, dashed = no notes yet */}
+    <Rect x={80} y={14} width={80} height={66} rx={10} fill="#fffbeb" fillOpacity={0.8} stroke="#fcd34d" strokeWidth={1.6} strokeDasharray="5 4" />
+    <Rect x={90} y={24} width={26} height={7} rx={3.5} stroke="#fcd34d" strokeWidth={1.4} strokeDasharray="3 3" />
+    <Path d="M90 42H150M90 52H140M90 62H128" stroke="#fde68a" strokeWidth={2.4} strokeLinecap="round" strokeDasharray="4 4" />
+
+    {/* arrow pointing into the empty box */}
+    <Path d="M120 84V96M114.5 91l5.5 6 5.5-6" stroke="#4c6fff" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+
+    {/* pencil resting beside the box */}
+    <G transform="translate(12 8) rotate(-62 200 150)">
+      <Rect x={194} y={130} width={12} height={36} rx={2} fill="#4c6fff" />
+      <Rect x={194} y={126} width={12} height={8} rx={2} fill="#f87171" />
+      <Path d="M194 166H206L200 178Z" fill="#fde68a" />
+      <Path d="M197.5 173.5H202.5L200 178Z" fill="#334155" />
+      <Rect x={198} y={130} width={2.5} height={36} fill="#ffffff" opacity={0.28} />
+    </G>
+
+    {/* sparkles */}
+    <Path transform="translate(34 78)" d="M0 -7 L2 -2 L7 0 L2 2 L0 7 L-2 2 L-7 0 L-2 -2 Z" fill="#a5b4fc" />
+    <Path transform="translate(206 52) scale(0.8)" d="M0 -7 L2 -2 L7 0 L2 2 L0 7 L-2 2 L-7 0 L-2 -2 Z" fill="#a5b4fc" />
+    <Circle cx={44} cy={142} r={3} fill="#c7d2fe" />
+    <Circle cx={60} cy={40} r={2.5} fill="#c7d2fe" />
   </Svg>
 );
 
@@ -614,11 +651,21 @@ export default function SavedNotes() {
           <SkeletonList />
         ) : !hasAnyNotes ? (
           <View style={styles.emptyState}>
-            <EmptyNotesIcon />
-            <Text style={styles.emptyTitle}>No saved notes yet</Text>
-            <Text style={styles.emptySubtext}>
+            <EmptyNotesIllustration />
+            <Text style={[styles.emptyTitle, { marginTop: SPACING.xs }]}>No saved notes yet</Text>
+            <Text style={[styles.emptySubtext, styles.emptySubtextWithButton]}>
               Submit notes on any SDLC and UML diagram in diagram library and it will appear here automatically.
             </Text>
+            <TouchableOpacity
+              style={styles.browseButton}
+              // Home (Diagram Library) is where notes are written, on each
+              // diagram's page; navigate resurfaces the existing tab.
+              onPress={() => router.navigate('/(tabs)/home' as any)}
+              accessibilityRole="button"
+              accessibilityLabel="Create note"
+            >
+              <Text style={styles.browseButtonText}>Create Note</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <>
@@ -879,6 +926,28 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
     maxWidth: 280,
+  },
+  // Empty-state button: same treatment as the Saved Diagrams screen.
+  emptySubtextWithButton: {
+    marginBottom: SPACING.xxl,
+  },
+  browseButton: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: SPACING.xxl,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.primaryDark,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  browseButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
   },
   notesList: {
     gap: SPACING.md,

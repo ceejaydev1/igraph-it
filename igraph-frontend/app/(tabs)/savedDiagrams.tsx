@@ -18,7 +18,7 @@ import {
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Svg, Path, Rect, Circle } from 'react-native-svg';
+import { Svg, Path, Rect, Circle, G, Defs, RadialGradient, Stop } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as authService from '../../services/authService';
 import API_BASE_URL from '../../constants/api';
@@ -128,10 +128,45 @@ const BackIcon = () => (
   </Svg>
 );
 
-const EmptyDiagramsIcon = () => (
-  <Svg width={80} height={80} viewBox="0 0 24 24" fill="none">
-    <Rect x="3" y="3" width="18" height="18" rx="2" stroke="#cbd5e1" strokeWidth={1.5} />
-    <Path d="M8 8h8M8 12h6M8 16h4" stroke="#cbd5e1" strokeWidth={1.5} strokeLinecap="round" />
+// Empty-state illustration: an empty box with a ghosted (dashed) flowchart
+// sheet hovering above it, waiting to be saved.
+const EmptyDiagramsIllustration = () => (
+  <Svg width={220} height={158} viewBox="0 8 240 172" fill="none">
+    <Defs>
+      <RadialGradient id="emptyDiagBg" cx="50%" cy="50%" r="50%">
+        <Stop offset="0%" stopColor="#e0e7ff" stopOpacity={0.9} />
+        <Stop offset="100%" stopColor="#eef2ff" stopOpacity={0} />
+      </RadialGradient>
+    </Defs>
+    <Circle cx={120} cy={96} r={84} fill="url(#emptyDiagBg)" />
+
+    {/* the empty box: nothing inside */}
+    <Rect x={72} y={170} width={96} height={6} rx={3} fill="#c7d2fe" opacity={0.4} />
+    <Path d="M62 116L78 98H162L178 116Z" fill="#e0e7ff" stroke="#dbe4ff" strokeWidth={1.5} strokeLinejoin="round" />
+    <Path d="M70 116L84 103H156L170 116Z" fill="#c7d2fe" opacity={0.45} />
+    <Path d="M62 116H178V162a8 8 0 01-8 8H70a8 8 0 01-8-8Z" fill="#ffffff" stroke="#dbe4ff" strokeWidth={1.5} strokeLinejoin="round" />
+    <Rect x={104} y={132} width={32} height={8} rx={4} fill="#eef2ff" />
+
+    {/* ghost diagram sheet, dashed = not saved yet */}
+    <Rect x={80} y={14} width={80} height={66} rx={10} fill="#ffffff" fillOpacity={0.7} stroke="#a5b4fc" strokeWidth={1.6} strokeDasharray="5 4" />
+    <Rect x={108} y={22} width={24} height={10} rx={4} stroke="#a5b4fc" strokeWidth={1.4} strokeDasharray="3 3" />
+    <Path d="M120 32V42M120 42H98V50M120 42H142V50" stroke="#c7d2fe" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" strokeDasharray="3 3" />
+    <Rect x={88} y={50} width={20} height={9} rx={3.5} stroke="#a5b4fc" strokeWidth={1.4} strokeDasharray="3 3" />
+    <Rect x={132} y={50} width={20} height={9} rx={3.5} stroke="#a5b4fc" strokeWidth={1.4} strokeDasharray="3 3" />
+    <Path d="M98 59V66H142V59" stroke="#c7d2fe" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" strokeDasharray="3 3" />
+
+    {/* arrow pointing into the empty box */}
+    <Path d="M120 84V96M114.5 91l5.5 6 5.5-6" stroke="#4c6fff" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+
+    {/* empty bookmark outline */}
+    <Path d="M184 30a2 2 0 012-2h14a2 2 0 012 2v22l-9-5.5-9 5.5V30z" stroke="#a5b4fc" strokeWidth={1.6} strokeLinejoin="round" strokeDasharray="4 3" />
+
+    {/* sparkles */}
+    <Path transform="translate(34 78)" d="M0 -7 L2 -2 L7 0 L2 2 L0 7 L-2 2 L-7 0 L-2 -2 Z" fill="#a5b4fc" />
+    <Path transform="translate(206 112) scale(0.8)" d="M0 -7 L2 -2 L7 0 L2 2 L0 7 L-2 2 L-7 0 L-2 -2 Z" fill="#a5b4fc" />
+    <Circle cx={44} cy={142} r={3} fill="#c7d2fe" />
+    <Circle cx={200} cy={158} r={3.5} fill="#c7d2fe" />
+    <Circle cx={60} cy={40} r={2.5} fill="#c7d2fe" />
   </Svg>
 );
 
@@ -1199,8 +1234,8 @@ export default function SavedDiagrams() {
         {savedDiagrams.length === 0 ? (
           // Empty State
           <View style={styles.emptyState}>
-            <EmptyDiagramsIcon />
-            <Text style={styles.emptyStateTitle}>
+            <EmptyDiagramsIllustration />
+            <Text style={[styles.emptyStateTitle, { marginTop: SPACING.xs }]}>
               {error ? 'Error Loading Diagrams' : 'No Saved Diagrams Yet'}
             </Text>
             <Text style={styles.emptyStateText}>

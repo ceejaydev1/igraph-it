@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,9 +12,9 @@ import {
   NativeScrollEvent,
   NativeSyntheticEvent,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Svg, Path } from 'react-native-svg';
+import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 
 // ============================================================================
 // TOKENS
@@ -43,6 +43,7 @@ const LAST_UPDATED = 'October 30, 2026';
 const CONTENT_MAX_WIDTH = 720; // ~65-75 characters per line
 const SIDEBAR_WIDTH = 240;
 const BODY_MAX_WIDTH = CONTENT_MAX_WIDTH + SIDEBAR_WIDTH + SPACING.xxxl + SPACING.xl * 2;
+const TAB_BAR_ALLOWANCE = 90; // clearance for the bottom tab bar on mobile (same as About Us)
 const SCROLL_SPY_OFFSET = 140; // how far below the top a section "becomes active"
 
 // ============================================================================
@@ -298,7 +299,7 @@ const PRIVACY: Doc = {
       blocks: [
         {
           type: 'p',
-          text: 'You have the right to access, correct, delete, or export your personal data. These requests are currently handled manually rather than through a self-service tool in the app — email privacy@igraphit.com and we will act on your request within 30 days.',
+          text: 'You have the right to access, correct, delete, or export your personal data. These requests are currently handled manually rather than through a self-service tool in the app — email igraphit2026@gmail.com and we will act on your request within 30 days.',
         },
       ],
     },
@@ -345,7 +346,7 @@ const PRIVACY: Doc = {
     {
       id: 'privacy-12',
       title: '12. Contact Us',
-      blocks: [{ type: 'p', text: 'For privacy concerns, contact us at: privacy@igraphit.com' }],
+      blocks: [{ type: 'p', text: 'For privacy concerns, contact us at: igraphit2026@gmail.com' }],
     },
   ],
 };
@@ -455,35 +456,151 @@ const TableOfContents = ({ sections, activeId, onSelect }: NavProps) => (
   </View>
 );
 
-// Mobile / tablet: horizontally scrolling section chips
-const SectionChips = ({ sections, activeId, onSelect }: NavProps) => (
-  <View style={styles.chipsBar}>
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.chipsContent}
-      accessibilityLabel="Jump to section"
-    >
-      {sections.map((s) => {
-        const active = s.id === activeId;
-        return (
-          <TouchableOpacity
-            key={s.id}
-            onPress={() => onSelect(s.id)}
-            activeOpacity={0.7}
-            style={[styles.chip, active && styles.chipActive]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-          >
-            <Text style={[styles.chipText, active && styles.chipTextActive]}>
-              {s.title.replace(/^\d+\.\s*/, '')}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </ScrollView>
-  </View>
-);
+// Same dotted paper background as the Diagram Library: one CSS gradient on
+// web, one repeated <Pattern> tile on native.
+const DOT_SPACING = 32;
+const DOT_SIZE = 1.4;
+
+const webDots: any =
+  Platform.OS === 'web'
+    ? {
+        backgroundImage: 'radial-gradient(circle, rgba(76, 111, 255, 0.14) 1.4px, transparent 1.6px)',
+        backgroundSize: `${DOT_SPACING}px ${DOT_SPACING}px`,
+      }
+    : null;
+
+const DotGrid = React.memo(function DotGrid() {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+
+  if (Platform.OS === 'web') {
+    return <View style={[styles.dotGridContainer, webDots]} pointerEvents="none" />;
+  }
+
+  return (
+    <View style={styles.dotGridContainer} pointerEvents="none">
+      <Svg width={screenWidth} height={screenHeight}>
+        <Defs>
+          <Pattern id="legal-dots" width={DOT_SPACING} height={DOT_SPACING} patternUnits="userSpaceOnUse">
+            <Circle cx={DOT_SPACING / 2} cy={DOT_SPACING / 2} r={DOT_SIZE} fill={COLORS.primary} opacity={0.12} />
+          </Pattern>
+        </Defs>
+        <Rect width={screenWidth} height={screenHeight} fill="url(#legal-dots)" />
+      </Svg>
+    </View>
+  );
+});
+
+// Mobile / tablet: horizontally scrolling section chips.
+// - Swipe works as usual on touch screens.
+// - On web, the mouse wheel and click-and-drag also scroll the row sideways
+//   (desktop browsers in "mobile view" have no touch).
+// - The active chip is scrolled into view when the section changes.
+const SectionChips = ({ sections, activeId, onSelect }: NavProps) => {
+  const rowRef = useRef<ScrollView>(null);
+  const chipX = useRef<Record<string, { x: number; w: number }>>({});
+  const viewportW = useRef(0);
+  const dragged = useRef(false);
+
+  useEffect(() => {
+    const c = chipX.current[activeId];
+    if (!c) return;
+    const target = Math.max(0, c.x + c.w / 2 - viewportW.current / 2);
+    rowRef.current?.scrollTo({ x: target, animated: true });
+  }, [activeId]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node: HTMLElement | undefined = (rowRef.current as any)?.getScrollableNode?.();
+    if (!node) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (node.scrollWidth <= node.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        node.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    };
+
+    let startX = 0;
+    let startLeft = 0;
+    let down = false;
+    const onDown = (e: MouseEvent) => {
+      down = true;
+      dragged.current = false;
+      startX = e.pageX;
+      startLeft = node.scrollLeft;
+    };
+    const onMove = (e: MouseEvent) => {
+      if (!down) return;
+      const dx = e.pageX - startX;
+      if (Math.abs(dx) > 5) dragged.current = true;
+      node.scrollLeft = startLeft - dx;
+    };
+    const onUp = () => {
+      down = false;
+    };
+    // A drag must not also "press" the chip it ended on.
+    const onClickCapture = (e: MouseEvent) => {
+      if (dragged.current) {
+        e.stopPropagation();
+        e.preventDefault();
+        dragged.current = false;
+      }
+    };
+
+    node.addEventListener('wheel', onWheel, { passive: false });
+    node.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    node.addEventListener('click', onClickCapture, true);
+    return () => {
+      node.removeEventListener('wheel', onWheel);
+      node.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      node.removeEventListener('click', onClickCapture, true);
+    };
+  }, []);
+
+  return (
+    <View style={styles.chipsBar}>
+      <ScrollView
+        ref={rowRef}
+        horizontal
+        nestedScrollEnabled
+        directionalLockEnabled
+        showsHorizontalScrollIndicator={false}
+        style={styles.chipsScroll}
+        contentContainerStyle={styles.chipsContent}
+        onLayout={(e: LayoutChangeEvent) => {
+          viewportW.current = e.nativeEvent.layout.width;
+        }}
+        accessibilityLabel="Jump to section"
+      >
+        {sections.map((s) => {
+          const active = s.id === activeId;
+          return (
+            <TouchableOpacity
+              key={s.id}
+              onPress={() => onSelect(s.id)}
+              onLayout={(e: LayoutChangeEvent) => {
+                chipX.current[s.id] = { x: e.nativeEvent.layout.x, w: e.nativeEvent.layout.width };
+              }}
+              activeOpacity={0.7}
+              style={[styles.chip, active && styles.chipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                {s.title.replace(/^\d+\.\s*/, '')}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+};
 
 // ============================================================================
 // MAIN COMPONENT
@@ -542,6 +659,21 @@ export default function PrivacyPage() {
 
   const scrollToTop = () => scrollViewRef.current?.scrollTo({ y: 0, animated: true });
 
+  // Tab screens stay mounted when you leave them, so state and scroll position would survive.
+  // Reset to the start (Terms tab, top of page) every time this screen comes into focus.
+  useFocusEffect(
+    useCallback(() => {
+      sectionY.current = {};
+      setActiveTab('terms');
+      setActiveSection(DOCS.terms.sections[0].id);
+      setShowScrollTop(false);
+      const id = requestAnimationFrame(() =>
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false })
+      );
+      return () => cancelAnimationFrame(id);
+    }, [])
+  );
+
   // Always return to the Account screen (not whatever happens to be in history).
   const handleBackPress = () => {
     router.navigate('/(tabs)/userAccount');
@@ -551,6 +683,8 @@ export default function PrivacyPage() {
 
   return (
     <View style={styles.container}>
+      <DotGrid />
+
       {/* Header — generic "Legal" so it's correct for both tabs */}
       <View style={[styles.header, { paddingTop: insets.top + SPACING.sm }]}>
         <TouchableOpacity
@@ -589,7 +723,7 @@ export default function PrivacyPage() {
         })}
       </View>
 
-      {/* Mobile/tablet: section chips (fixed, outside the scroll area) */}
+      {/* Mobile/tablet: section chips (fixed under the tabs, scroll sideways) */}
       {!isDesktop && <SectionChips {...nav} />}
 
       {/* Body: sticky TOC sidebar + scrolling document */}
@@ -612,7 +746,7 @@ export default function PrivacyPage() {
           scrollEventThrottle={16}
           contentContainerStyle={[
             styles.scrollContentOuter,
-            { paddingBottom: isMobile ? SPACING.xxl : SPACING.huge },
+            { paddingBottom: insets.bottom + (isMobile ? TAB_BAR_ALLOWANCE : SPACING.huge) },
           ]}
         >
           <View
@@ -656,7 +790,14 @@ export default function PrivacyPage() {
 
       {/* Back to top — right edge lines up with the content column */}
       {showScrollTop && (
-        <View pointerEvents="box-none" style={styles.scrollTopOuter}>
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.scrollTopOuter,
+            // Lift above the bottom tab bar on mobile
+            { paddingBottom: insets.bottom + (isMobile ? TAB_BAR_ALLOWANCE : SPACING.xxxl) },
+          ]}
+        >
           <View
             pointerEvents="box-none"
             style={[styles.scrollTopInner, isDesktop && { maxWidth: BODY_MAX_WIDTH }]}
@@ -694,6 +835,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
+  dotGridContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: 'hidden',
+  },
 
   // Header
   header: {
@@ -702,7 +851,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.xl,
     paddingBottom: SPACING.sm,
-    backgroundColor: COLORS.background,
   },
   backButton: {
     width: 44, // 44pt minimum touch target
@@ -762,9 +910,12 @@ const styles = StyleSheet.create({
 
   // Section chips (mobile / tablet)
   chipsBar: {
-    backgroundColor: COLORS.background,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+  },
+  chipsScroll: {
+    flexGrow: 0,
+    ...Platform.select({ web: { cursor: 'grab', touchAction: 'pan-x' } as any }),
   },
   chipsContent: {
     paddingHorizontal: SPACING.xl,

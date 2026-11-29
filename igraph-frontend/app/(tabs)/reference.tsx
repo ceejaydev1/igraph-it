@@ -20,6 +20,7 @@ import { useRouter } from 'expo-router';
 import { useOnboardingTour } from '../../hooks/useOnboardingTour';
 import { REFERENCE_TOUR_ID, getReferenceTourSteps } from '../../utils/tours';
 import { usePageTitle } from '../../utils/usePageTitle';
+import { useBrandScrollbar, brandScrollProps } from '../../hooks/useBrandScrollbar';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -1541,6 +1542,7 @@ export default function LearningReference() {
   const reduceMotion = useReduceMotion();
   const clearFocus = useKeyboardFocus();
   const resetFocus = useKeyboardFocus();
+  useBrandScrollbar();
 
   // Column count, then card width derived from it, same approach as Home
   // screen's grid. Cards here are variable height (they expand), so each
@@ -1691,6 +1693,9 @@ export default function LearningReference() {
           ) : null}
           <Text style={styles.sectionCount}>{items.length}</Text>
         </View>
+        {/* Divider spans the same width as the grid frame, not the whole
+            screen, so it lines up with the content on wide displays. */}
+        <View style={[styles.frame, { maxWidth: gridMaxWidth }, styles.sectionDivider]} />
       </View>,
       <View key={`g-${group.key}`} style={[styles.frame, frameStyle, styles.gridSection]}>
         <View style={styles.gridColumnsRow}>
@@ -1802,6 +1807,7 @@ export default function LearningReference() {
         ]}
         stickyHeaderIndices={sections.map((_, i) => i * 2)}
         keyboardShouldPersistTaps="handled"
+        {...brandScrollProps}
       >
         {listChildren.length > 0 ? (
           listChildren
@@ -2047,8 +2053,10 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'stretch',
     backgroundColor: 'rgba(248, 250, 252, 0.97)',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+  },
+  sectionDivider: {
+    height: 1,
+    backgroundColor: COLORS.border,
   },
   sectionRow: {
     flexDirection: 'row',

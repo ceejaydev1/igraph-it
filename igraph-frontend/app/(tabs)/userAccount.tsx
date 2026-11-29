@@ -596,6 +596,26 @@ const SkeletonLoader = () => {
   );
 };
 
+// Y of the keyboard's top edge in screen coordinates (0 while it is hidden).
+// Using the keyboard's real top edge, instead of its height plus
+// KeyboardAvoidingView, avoids shrinking the modal twice on Android (where the
+// window already resizes) and works the same on iOS.
+const KEYBOARD_TOP_INSET = Platform.OS === 'ios' ? 54 : 24;
+const useKeyboardTop = () => {
+  const [top, setTop] = useState(0);
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvt, (e) => setTop(e.endCoordinates.screenY));
+    const hideSub = Keyboard.addListener(hideEvt, () => setTop(0));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+  return top;
+};
+
 const EditProfileModal = ({
   visible,
   onClose,
@@ -616,20 +636,14 @@ const EditProfileModal = ({
   const isDesktop = windowWidth >= 1024;
   const isMobile = windowWidth < 768;
 
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvt, (e) => setKeyboardHeight(e.endCoordinates.height));
-    const hideSub = Keyboard.addListener(hideEvt, () => setKeyboardHeight(0));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
+  const keyboardTop = useKeyboardTop();
+  const keyboardOpen = keyboardTop > 0;
 
   const modalWidth = isDesktop ? 460 : isMobile ? windowWidth - 32 : 420;
-  const maxModalHeight = Math.min(windowHeight * 0.85, 640, windowHeight - keyboardHeight - SPACING.xxl * 2);
+  // With the keyboard up the modal moves to the top and fills the space above it.
+  const maxModalHeight = keyboardOpen
+    ? Math.min(640, keyboardTop - KEYBOARD_TOP_INSET - SPACING.md)
+    : Math.min(windowHeight * 0.85, 640);
   const isDirty = fullName.trim() !== (userData.fullName || '').trim();
   const hasError = !!error;
 
@@ -681,15 +695,18 @@ const EditProfileModal = ({
   return (
     <Modal animationType="fade" transparent visible={visible} onRequestClose={() => {}}>
       <View style={styles.modalOverlay}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[styles.modalWrapper, { padding: isMobile ? SPACING.md : SPACING.xl }]}
+        <View
+          style={[
+            styles.modalWrapper,
+            { padding: isMobile ? SPACING.md : SPACING.xl },
+            keyboardOpen && { justifyContent: 'flex-start', paddingTop: KEYBOARD_TOP_INSET },
+          ]}
         >
           <Pressable style={[styles.editProfileModalContainer, { width: modalWidth, maxHeight: maxModalHeight }]}>
             <View style={styles.modalHeaderRow}>
               <View style={styles.modalHeaderIconTitle}>
                 <Text style={[styles.modalTitle, { fontSize: isDesktop ? 19 : 18 }]}>Edit profile</Text>
-                <Text style={styles.modalSubtitle}>Update the name shown on your account</Text>
+                {!keyboardOpen && <Text style={styles.modalSubtitle}>Update the name shown on your account</Text>}
               </View>
               <TouchableOpacity
                 onPress={handleClose}
@@ -703,7 +720,12 @@ const EditProfileModal = ({
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} bounces={false}>
+            <ScrollView
+              style={{ flex: 1 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
               <View style={[styles.editProfileField, { marginTop: SPACING.sm }]}>
                 <Text style={styles.editProfileLabel}>Full name</Text>
                 <View
@@ -715,7 +737,7 @@ const EditProfileModal = ({
                   ]}
                 >
                   <TextInput
-                    style={[styles.editProfileNameInput, { fontSize: isMobile ? 15 : 16 }]}
+                    style={[styles.editProfileNameInput, { fontSize: 16 }]}
                     value={fullName}
                     onChangeText={(text) => {
                       const filtered = text.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ\s'-]/g, '').slice(0, 100);
@@ -725,6 +747,8 @@ const EditProfileModal = ({
                     onFocus={() => setNameFocused(true)}
                     onBlur={() => setNameFocused(false)}
                     placeholder="Enter your full name"
+                    returnKeyType="done"
+                    onSubmitEditing={handleSave}
                     placeholderTextColor={COLORS.gray400}
                     editable={!loading}
                     accessibilityLabel="Full name"
@@ -773,7 +797,7 @@ const EditProfileModal = ({
               </TouchableOpacity>
             </View>
           </Pressable>
-        </KeyboardAvoidingView>
+        </View>
       </View>
     </Modal>
   );
@@ -846,20 +870,14 @@ const ChangePasswordModal = ({
   const isDesktop = windowWidth >= 1024;
   const isMobile = windowWidth < 768;
 
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvt, (e) => setKeyboardHeight(e.endCoordinates.height));
-    const hideSub = Keyboard.addListener(hideEvt, () => setKeyboardHeight(0));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
+  const keyboardTop = useKeyboardTop();
+  const keyboardOpen = keyboardTop > 0;
 
   const modalWidth = isDesktop ? 460 : isMobile ? windowWidth - 32 : 420;
-  const maxModalHeight = Math.min(windowHeight * 0.85, 640, windowHeight - keyboardHeight - SPACING.xxl * 2);
+  // With the keyboard up the modal moves to the top and fills the space above it.
+  const maxModalHeight = keyboardOpen
+    ? Math.min(640, keyboardTop - KEYBOARD_TOP_INSET - SPACING.md)
+    : Math.min(windowHeight * 0.85, 640);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -874,6 +892,24 @@ const ChangePasswordModal = ({
   // applied — tracks which field is focused so its container gets the
   // blue-border focus treatment on tap, matching the other inputs in the app.
   const [focusedField, setFocusedField] = useState<PasswordFieldFocus>(null);
+
+  // Scroll the focused field to the top of the form so the fields below it
+  // (new / confirm) stay visible above the keyboard instead of being hidden.
+  const scrollRef = useRef<ScrollView>(null);
+  const fieldY = useRef({ current: 0, new: 0, confirm: 0 });
+  const currentRef = useRef<TextInput>(null);
+  const newRef = useRef<TextInput>(null);
+  const confirmRef = useRef<TextInput>(null);
+  useEffect(() => {
+    if (!focusedField) return;
+    const t = setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: Math.max(0, fieldY.current[focusedField] - 4), animated: true });
+    }, 120);
+    return () => clearTimeout(t);
+  }, [focusedField, keyboardTop]);
+  const fieldWrapStyle = keyboardOpen
+    ? [styles.passwordInputWrapper, { paddingTop: SPACING.sm }]
+    : styles.passwordInputWrapper;
 
   const handleChangePassword = async () => {
     if (loading) return;
@@ -933,15 +969,18 @@ const ChangePasswordModal = ({
   return (
     <Modal animationType="fade" transparent visible={visible} onRequestClose={() => {}}>
       <View style={styles.modalOverlay}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[styles.modalWrapper, { padding: isMobile ? SPACING.md : SPACING.xl }]}
+        <View
+          style={[
+            styles.modalWrapper,
+            { padding: isMobile ? SPACING.md : SPACING.xl },
+            keyboardOpen && { justifyContent: 'flex-start', paddingTop: KEYBOARD_TOP_INSET },
+          ]}
         >
         <Pressable style={[styles.modalContainer, { width: modalWidth, maxHeight: maxModalHeight }]}>
           <View style={styles.modalHeaderRow}>
             <View style={styles.modalHeaderIconTitle}>
               <Text style={[styles.modalTitle, { fontSize: isDesktop ? 19 : 18 }]}>Change password</Text>
-              <Text style={styles.modalSubtitle}>Use 8+ characters you don't use elsewhere</Text>
+              {!keyboardOpen && <Text style={styles.modalSubtitle}>Use 8+ characters you don't use elsewhere</Text>}
             </View>
             <TouchableOpacity
               onPress={handleClose}
@@ -955,8 +994,15 @@ const ChangePasswordModal = ({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} bounces={false}>
-          <View style={styles.passwordInputWrapper}>
+          <ScrollView
+            ref={scrollRef}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingBottom: keyboardOpen ? 120 : SPACING.xl }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
+          <View style={fieldWrapStyle} onLayout={(e) => { fieldY.current.current = e.nativeEvent.layout.y; }}>
             <Text style={[styles.inputLabel, { fontSize: isMobile ? 12 : 13 }]}>Current password</Text>
             <View
               style={[
@@ -967,7 +1013,7 @@ const ChangePasswordModal = ({
               ]}
             >
               <TextInput
-                style={[styles.passwordInput, { fontSize: isMobile ? 15 : 16 }]}
+                style={[styles.passwordInput, { fontSize: 16 }]}
                 placeholder="Enter your current password"
                 placeholderTextColor={COLORS.gray400}
                 value={currentPassword}
@@ -979,6 +1025,10 @@ const ChangePasswordModal = ({
                 onFocus={() => setFocusedField('current')}
                 onBlur={() => setFocusedField((prev) => (prev === 'current' ? null : prev))}
                 secureTextEntry={!showCurrentPassword}
+                ref={currentRef}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => newRef.current?.focus()}
                 autoCapitalize="none"
                 editable={!loading}
                 accessibilityLabel="Current password"
@@ -994,7 +1044,7 @@ const ChangePasswordModal = ({
             </View>
           </View>
 
-          <View style={styles.passwordInputWrapper}>
+          <View style={fieldWrapStyle} onLayout={(e) => { fieldY.current.new = e.nativeEvent.layout.y; }}>
             <Text style={[styles.inputLabel, { fontSize: isMobile ? 12 : 13 }]}>New password</Text>
             <View
               style={[
@@ -1005,7 +1055,7 @@ const ChangePasswordModal = ({
               ]}
             >
               <TextInput
-                style={[styles.passwordInput, { fontSize: isMobile ? 15 : 16 }]}
+                style={[styles.passwordInput, { fontSize: 16 }]}
                 placeholder="Enter new password"
                 placeholderTextColor={COLORS.gray400}
                 value={newPassword}
@@ -1017,6 +1067,10 @@ const ChangePasswordModal = ({
                 onFocus={() => setFocusedField('new')}
                 onBlur={() => setFocusedField((prev) => (prev === 'new' ? null : prev))}
                 secureTextEntry={!showNewPassword}
+                ref={newRef}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => confirmRef.current?.focus()}
                 autoCapitalize="none"
                 editable={!loading}
                 accessibilityLabel="New password"
@@ -1035,7 +1089,7 @@ const ChangePasswordModal = ({
             {newPassword.length > 0 && <PasswordChecklist password={newPassword} isMobile={isMobile} />}
           </View>
 
-          <View style={styles.passwordInputWrapper}>
+          <View style={fieldWrapStyle} onLayout={(e) => { fieldY.current.confirm = e.nativeEvent.layout.y; }}>
             <Text style={[styles.inputLabel, { fontSize: isMobile ? 12 : 13 }]}>Confirm new password</Text>
             <View
               style={[
@@ -1046,7 +1100,7 @@ const ChangePasswordModal = ({
               ]}
             >
               <TextInput
-                style={[styles.passwordInput, { fontSize: isMobile ? 15 : 16 }]}
+                style={[styles.passwordInput, { fontSize: 16 }]}
                 placeholder="Confirm new password"
                 placeholderTextColor={COLORS.gray400}
                 value={confirmPassword}
@@ -1058,6 +1112,9 @@ const ChangePasswordModal = ({
                 onFocus={() => setFocusedField('confirm')}
                 onBlur={() => setFocusedField((prev) => (prev === 'confirm' ? null : prev))}
                 secureTextEntry={!showConfirmPassword}
+                ref={confirmRef}
+                returnKeyType="done"
+                onSubmitEditing={handleChangePassword}
                 autoCapitalize="none"
                 editable={!loading}
                 accessibilityLabel="Confirm new password"
@@ -1082,7 +1139,7 @@ const ChangePasswordModal = ({
           {error ? <Text style={[styles.modalError, { fontSize: isMobile ? 12 : 14 }]}>{error}</Text> : null}
           </ScrollView>
 
-          <View style={styles.modalFooterRow}>
+          <View style={[styles.modalFooterRow, styles.modalFooterRowFlat]}>
             <TouchableOpacity
               style={[styles.modalSecondaryButton, loading && styles.disabledTouchable]}
               onPress={handleClose}
@@ -1106,7 +1163,7 @@ const ChangePasswordModal = ({
             </TouchableOpacity>
           </View>
         </Pressable>
-        </KeyboardAvoidingView>
+        </View>
       </View>
     </Modal>
   );
@@ -1345,7 +1402,7 @@ const SetPasswordModal = ({
                 <Text style={[styles.inputLabel, { fontSize: isMobile ? 12 : 13 }]}>New password</Text>
                 <View style={[styles.passwordInputContainer, loading && styles.disabledInput]}>
                   <TextInput
-                    style={[styles.passwordInput, { fontSize: isMobile ? 15 : 16 }]}
+                    style={[styles.passwordInput, { fontSize: 16 }]}
                     placeholder="Enter a password"
                     placeholderTextColor={COLORS.gray400}
                     value={newPassword}
@@ -1372,7 +1429,7 @@ const SetPasswordModal = ({
                 <Text style={[styles.inputLabel, { fontSize: isMobile ? 12 : 13 }]}>Confirm password</Text>
                 <View style={[styles.passwordInputContainer, (confirmPassword && newPassword !== confirmPassword) && styles.inputError, loading && styles.disabledInput]}>
                   <TextInput
-                    style={[styles.passwordInput, { fontSize: isMobile ? 15 : 16 }]}
+                    style={[styles.passwordInput, { fontSize: 16 }]}
                     placeholder="Re-enter the password"
                     placeholderTextColor={COLORS.gray400}
                     value={confirmPassword}
@@ -2158,35 +2215,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.gray200,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: SPACING.md,
+    borderRadius: 12,
+    minHeight: 50,
+    paddingLeft: 14,
+    paddingRight: 8,
+    gap: 10,
     backgroundColor: COLORS.white,
   },
   editProfileNameInput: {
     flex: 1,
-    paddingVertical: 12,
+    minWidth: 0,
+    paddingVertical: 8,
     ...TYPOGRAPHY.body,
     color: COLORS.gray900,
     ...WEB_NO_OUTLINE,
   },
   editProfileInputFocused: {
     borderColor: COLORS.primary,
-    borderWidth: 1.5,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    ...Platform.select({
+      web: { boxShadow: '0 0 0 3px rgba(76, 111, 255, 0.16)' } as any,
+    }),
   },
   editProfileFieldError: { ...TYPOGRAPHY.small, color: COLORS.danger, marginTop: SPACING.sm },
   editProfileFieldHint: { ...TYPOGRAPHY.small, color: COLORS.gray400, marginTop: SPACING.sm },
   editProfileEmailRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
+    paddingLeft: 14,
+    paddingRight: 8,
+    minHeight: 50,
     backgroundColor: COLORS.gray50,
-    borderRadius: RADIUS.md,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.gray100,
   },
   editProfileEmail: { ...TYPOGRAPHY.body, color: COLORS.gray500, flex: 1 },
-  editProfileFooter: { flexDirection: 'row', gap: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.gray100 },
+  editProfileFooter: { flexDirection: 'row', gap: SPACING.md },
   editProfileButton: { flex: 1, paddingVertical: 13, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center', minHeight: 46 },
   editProfileCancelButton: { backgroundColor: 'transparent' },
   editProfileSaveButton: { backgroundColor: COLORS.primary },
@@ -2275,19 +2343,39 @@ const styles = StyleSheet.create({
 
   passwordInputWrapper: { paddingHorizontal: SPACING.xl, paddingTop: SPACING.lg },
   inputLabel: { ...TYPOGRAPHY.captionBold, color: COLORS.gray700, marginBottom: SPACING.sm, fontWeight: '600' },
+  // Fields share the look of the search bars on Home and Learning References:
+  // 12px radius, 50px tall, hairline border that turns brand blue with a soft
+  // glow on focus.
   passwordInputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.gray200,
-    borderRadius: RADIUS.md,
+    borderRadius: 12,
+    minHeight: 50,
     backgroundColor: COLORS.white,
-    paddingHorizontal: SPACING.md,
+    paddingLeft: 14,
+    paddingRight: 8,
+    gap: 10,
   },
-  passwordInputFocused: { borderColor: COLORS.primary, borderWidth: 1.5 },
-  inputError: { borderColor: COLORS.dangerText },
-  passwordInput: { flex: 1, paddingVertical: 12, ...TYPOGRAPHY.body, color: COLORS.gray900, ...WEB_NO_OUTLINE },
-  passwordEyeBtn: { padding: SPACING.sm, marginRight: -SPACING.sm, borderRadius: RADIUS.sm, ...WEB_NO_OUTLINE },
+  passwordInputFocused: {
+    borderColor: COLORS.primary,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    ...Platform.select({
+      web: { boxShadow: '0 0 0 3px rgba(76, 111, 255, 0.16)' } as any,
+    }),
+  },
+  // Error wins over the focus glow: red hairline, no blue halo.
+  inputError: {
+    borderColor: COLORS.dangerText,
+    shadowOpacity: 0,
+    ...Platform.select({ web: { boxShadow: 'none' } as any }),
+  },
+  passwordInput: { flex: 1, minWidth: 0, paddingVertical: 8, ...TYPOGRAPHY.body, color: COLORS.gray900, ...WEB_NO_OUTLINE },
+  passwordEyeBtn: { padding: SPACING.sm, borderRadius: RADIUS.sm, ...WEB_NO_OUTLINE },
 
   strengthMeterWrap: { marginTop: SPACING.sm, flexDirection: 'row', alignItems: 'center' },
   strengthSegmentRow: { flex: 1, flexDirection: 'row', gap: 3, marginRight: SPACING.sm },
@@ -2328,6 +2416,8 @@ const styles = StyleSheet.create({
   },
   modalHeaderTextCol: { flex: 1 },
   modalSubtitle: { ...TYPOGRAPHY.small, color: COLORS.gray500, marginTop: 4, lineHeight: 17 },
+  // No divider above the buttons (Change password).
+  modalFooterRowFlat: { borderTopWidth: 0 },
   modalFooterRow: {
     flexDirection: 'row',
     gap: SPACING.md,

@@ -41,6 +41,7 @@ const C = {
   success: '#047857',
   successBg: '#ecfdf5',
   warn: '#b45309',
+  orange: '#c2410c',
   warnBg: '#fffbeb',
   white: '#ffffff',
 };
@@ -78,7 +79,7 @@ const RULES = [
   { key: 'length', label: '8+ characters', test: (p: string) => p.length >= 8 },
   { key: 'upper', label: 'Uppercase letter', test: (p: string) => /[A-Z]/.test(p) },
   { key: 'lower', label: 'Lowercase letter', test: (p: string) => /[a-z]/.test(p) },
-  { key: 'number', label: 'A number', test: (p: string) => /[0-9]/.test(p) },
+  { key: 'number', label: 'Number', test: (p: string) => /[0-9]/.test(p) },
   { key: 'special', label: 'Special character', test: (p: string) => SPECIAL_CHARS_REGEX.test(p) },
 ];
 
@@ -86,9 +87,11 @@ const isPasswordValid = (pwd: string) => RULES.every((r) => r.test(pwd));
 
 const getStrength = (pwd: string) => {
   const met = RULES.filter((r) => r.test(pwd)).length;
-  if (met === RULES.length) return { label: 'Strong', color: C.success, ratio: 1 };
-  if (met >= 3) return { label: 'Fair', color: C.warn, ratio: met / RULES.length };
-  return { label: 'Weak', color: C.errorText, ratio: Math.max(met, 1) / RULES.length };
+  const ratio = met / RULES.length;
+  if (met === 5) return { label: 'Strong', color: C.success, ratio };
+  if (met === 4) return { label: 'Good', color: C.warn, ratio };
+  if (met === 3) return { label: 'Fair', color: C.orange, ratio };
+  return { label: 'Weak', color: C.errorText, ratio };
 };
 
 const maskEmail = (email: string) => {
@@ -228,20 +231,66 @@ const Banner = ({ message }: { message: string }) => (
   </View>
 );
 
-const Rule = ({ met, touched, label }: { met: boolean; touched: boolean; label: string }) => {
-  const color = met ? C.success : touched ? C.error : C.muted;
+type RuleState = 'met' | 'unmet' | 'neutral';
+
+const StatusIcon = ({ state }: { state: RuleState }) => (
+  <Svg width={14} height={14} viewBox="0 0 14 14" fill="none">
+    {state === 'met' && (
+      <>
+        <Circle cx="7" cy="7" r="7" fill={C.success} />
+        <Path d="M4 7.2l2 2L10 5" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    )}
+    {state === 'unmet' && (
+      <>
+        <Circle cx="7" cy="7" r="6.2" stroke={C.error} strokeWidth="1.4" />
+        <Path d="M4.8 4.8l4.4 4.4M9.2 4.8L4.8 9.2" stroke={C.error} strokeWidth="1.4" strokeLinecap="round" />
+      </>
+    )}
+    {state === 'neutral' && <Circle cx="7" cy="7" r="6.2" stroke={C.muted} strokeWidth="1.4" />}
+  </Svg>
+);
+
+const PasswordChecklist = ({ password, flagUnmet }: { password: string; flagUnmet: boolean }) => {
+  const strength = getStrength(password);
   return (
-    <View style={styles.rule} accessible accessibilityLabel={`${label}, ${met ? 'met' : 'not met'}`}>
-      <View style={styles.ruleIcon}>
-        {met ? (
-          <CheckIcon color={color} size={14} />
-        ) : touched ? (
-          <CrossIcon color={color} size={14} />
-        ) : (
-          <View style={styles.ruleDot} />
-        )}
+    <View style={styles.checklist}>
+      {password.length > 0 && (
+        <View style={styles.strengthRow}>
+          <View style={styles.strengthTrack}>
+            <View
+              style={[
+                styles.strengthFill,
+                { width: `${strength.ratio * 100}%`, backgroundColor: strength.color },
+              ]}
+            />
+          </View>
+          <Text
+            style={[styles.strengthLabel, { color: strength.color }]}
+            accessibilityLabel={`Password strength: ${strength.label}`}
+          >
+            {strength.label}
+          </Text>
+        </View>
+      )}
+      <View style={styles.rules}>
+        {RULES.map((rule) => {
+          const met = rule.test(password);
+          const state: RuleState = met ? 'met' : flagUnmet ? 'unmet' : 'neutral';
+          const color = state === 'met' ? C.success : state === 'unmet' ? C.error : C.muted;
+          return (
+            <View key={rule.key} style={styles.rule}>
+              <StatusIcon state={state} />
+              <Text
+                style={[styles.ruleText, { color }]}
+                accessibilityLabel={`${rule.label}, ${met ? 'met' : 'not met'}`}
+              >
+                {rule.label}
+              </Text>
+            </View>
+          );
+        })}
       </View>
-      <Text style={[styles.ruleText, { color }]}>{label}</Text>
     </View>
   );
 };
@@ -252,6 +301,7 @@ const PasswordField = ({
   onChangeText,
   placeholder,
   hasError,
+  onFocus,
   onBlur,
   inputRef,
   returnKeyType,
@@ -264,6 +314,7 @@ const PasswordField = ({
   onChangeText: (text: string) => void;
   placeholder: string;
   hasError?: boolean;
+  onFocus?: () => void;
   onBlur?: () => void;
   inputRef?: React.Ref<TextInput>;
   returnKeyType?: TextInputProps['returnKeyType'];
@@ -290,9 +341,14 @@ const PasswordField = ({
           style={[styles.input, noWebOutline]}
           placeholder={placeholder}
           placeholderTextColor={C.muted}
+          selectionColor={C.brand}
+          underlineColorAndroid="transparent"
           value={value}
           onChangeText={onChangeText}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            onFocus?.();
+          }}
           onBlur={() => {
             setFocused(false);
             onBlur?.();
@@ -423,6 +479,7 @@ export default function ResetPassword() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [newTouched, setNewTouched] = useState(false);
+  const [newFocused, setNewFocused] = useState(false);
   const [confirmTouched, setConfirmTouched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -447,7 +504,7 @@ export default function ResetPassword() {
     !matches &&
     (confirmTouched || confirmPassword.length >= newPassword.length);
   const canSubmit = passwordOk && matches && !loading;
-  const strength = getStrength(newPassword);
+  const flagUnmet = newTouched && newPassword.length > 0;
 
   const handleFailure = (message?: string) => {
     if (message && EXPIRED_PATTERN.test(message)) {
@@ -519,41 +576,18 @@ export default function ResetPassword() {
                     if (submitError) setSubmitError('');
                   }}
                   placeholder="At least 8 characters"
+                  onFocus={() => setNewFocused(true)}
                   onBlur={() => {
+                    setNewFocused(false);
                     if (newPassword.length > 0) setNewTouched(true);
                   }}
                   returnKeyType="next"
                   onSubmitEditing={() => confirmRef.current?.focus()}
                   editable={!loading}
                 >
-                  {newPassword.length > 0 && (
-                    <View style={styles.strengthRow}>
-                      <View style={styles.strengthTrack}>
-                        <View
-                          style={[
-                            styles.strengthFill,
-                            { width: `${strength.ratio * 100}%`, backgroundColor: strength.color },
-                          ]}
-                        />
-                      </View>
-                      <Text
-                        style={[styles.strengthLabel, { color: strength.color }]}
-                        accessibilityLabel={`Password strength: ${strength.label}`}
-                      >
-                        {strength.label}
-                      </Text>
-                    </View>
+                  {(newFocused || newPassword.length > 0) && (
+                    <PasswordChecklist password={newPassword} flagUnmet={flagUnmet} />
                   )}
-                  <View style={styles.rules}>
-                    {RULES.map((rule) => (
-                      <Rule
-                        key={rule.key}
-                        label={rule.label}
-                        met={rule.test(newPassword)}
-                        touched={newTouched}
-                      />
-                    ))}
-                  </View>
                 </PasswordField>
 
                 <PasswordField
@@ -758,8 +792,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   field: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
     minHeight: 48,
     borderWidth: 1.5,
     borderColor: C.border,
@@ -778,20 +811,23 @@ const styles = StyleSheet.create({
     borderColor: C.error,
   },
   input: {
-    flex: 1,
-    minHeight: 46,
+    height: 46,
     paddingLeft: 14,
-    paddingRight: 4,
+    paddingRight: 52, // room for the eye button
+    paddingVertical: 0,
     fontSize: 16,
     color: C.ink,
-    textAlignVertical: 'center',
+    backgroundColor: 'transparent',
   },
   eyeBtn: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
     width: 48,
-    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: 10,
   },
 
   // Strength and rules
@@ -799,7 +835,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: 10,
+    marginBottom: 8,
   },
   strengthTrack: {
     flex: 1,
@@ -818,33 +854,25 @@ const styles = StyleSheet.create({
     minWidth: 48,
     textAlign: 'right',
   },
+  checklist: {
+    marginTop: 10,
+  },
   rules: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginTop: 8,
-    rowGap: 4,
   },
   rule: {
-    flexBasis: '50%',
+    width: '50%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 24,
-  },
-  ruleIcon: {
-    width: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ruleDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#cbd5e1',
+    paddingVertical: 3,
+    paddingRight: 6,
   },
   ruleText: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
+    flexShrink: 1,
   },
   matchRow: {
     flexDirection: 'row',

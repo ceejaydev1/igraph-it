@@ -353,12 +353,6 @@ const SectionIntro = ({
   </>
 );
 
-const Footer = () => (
-  <View style={styles.footer}>
-    <Text style={styles.footerText}>iGraph IT  ·  Capstone project  ·  DCT</Text>
-  </View>
-);
-
 // ABOUT
 
 const AboutContent = ({ isMobile, isDesktop }: { isMobile: boolean; isDesktop: boolean }) => {
@@ -534,7 +528,6 @@ export default function AboutUs() {
           ) : (
             <TeamContent isMobile={isMobile} />
           )}
-          <Footer />
         </View>
       </ScrollView>
 
@@ -588,7 +581,7 @@ const TabButton = ({
   fill: boolean;
   onPress: () => void;
 }) => {
-  const { hovered, focused, handlers } = useInteractive();
+  const { hovered, handlers } = useInteractive();
   return (
     <Pressable
       onPress={onPress}
@@ -599,8 +592,8 @@ const TabButton = ({
         styles.tab,
         fill ? { flex: 1 } : { paddingHorizontal: SPACING.xxxl, minWidth: 140 },
         selected && styles.activeTab,
-        focusRing(focused),
-        webOnly({ cursor: 'pointer' }),
+        // No focus box on the tabs: the selected tab already has its underline.
+        webOnly({ cursor: 'pointer', outlineStyle: 'none' }),
       ]}
     >
       <Text
@@ -892,20 +885,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   socialButtonHover: { backgroundColor: COLORS.primaryLight },
-
-  // Footer
-  footer: {
-    marginTop: SPACING.huge,
-    paddingTop: SPACING.xl,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    alignItems: 'center',
-  },
-  footerText: {
-    fontSize: 13,
-    color: COLORS.textTertiary,
-    fontFamily: FONTS.body,
-  },
 
   // Scroll to top
   scrollTopOuter: {

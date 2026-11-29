@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useContext, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,8 +12,9 @@ import {
   NativeScrollEvent,
   NativeSyntheticEvent,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { Svg, Path } from 'react-native-svg';
 
 // ============================================================================
@@ -43,6 +44,9 @@ const LAST_UPDATED = 'October 30, 2026';
 const CONTENT_MAX_WIDTH = 720; // ~65-75 characters per line
 const SIDEBAR_WIDTH = 240;
 const BODY_MAX_WIDTH = CONTENT_MAX_WIDTH + SIDEBAR_WIDTH + SPACING.xxxl + SPACING.xl * 2;
+// Floating bottom navbar (incl. the raised "Create" button). The tab navigator can report 0 for a
+// custom bar, so this is the minimum clearance. Adjust if you change the navbar's height.
+const NAV_BAR_HEIGHT = 96;
 const SCROLL_SPY_OFFSET = 140; // how far below the top a section "becomes active"
 
 // ============================================================================
@@ -298,7 +302,7 @@ const PRIVACY: Doc = {
       blocks: [
         {
           type: 'p',
-          text: 'You have the right to access, correct, delete, or export your personal data. These requests are currently handled manually rather than through a self-service tool in the app — email privacy@igraphit.com and we will act on your request within 30 days.',
+          text: 'You have the right to access, correct, delete, or export your personal data. These requests are currently handled manually rather than through a self-service tool in the app — email igraphit2026@gmail.com and we will act on your request within 30 days.',
         },
       ],
     },
@@ -345,7 +349,7 @@ const PRIVACY: Doc = {
     {
       id: 'privacy-12',
       title: '12. Contact Us',
-      blocks: [{ type: 'p', text: 'For privacy concerns, contact us at: privacy@igraphit.com' }],
+      blocks: [{ type: 'p', text: 'For privacy concerns, contact us at: igraphit2026@gmail.com' }],
     },
   ],
 };
@@ -492,6 +496,10 @@ const SectionChips = ({ sections, activeId, onSelect }: NavProps) => (
 export default function PrivacyPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Space the navbar covers at the bottom: whichever is larger, the navigator's reported height
+  // (undefined/0 for a custom bar) or the known navbar height.
+  const reportedTabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
+  const tabBarHeight = Math.max(reportedTabBarHeight, NAV_BAR_HEIGHT + insets.bottom);
   const { width } = useWindowDimensions();
   const scrollViewRef = useRef<ScrollView>(null);
 
@@ -541,6 +549,21 @@ export default function PrivacyPage() {
   };
 
   const scrollToTop = () => scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+
+  // Tab screens stay mounted when you leave them, so state and scroll position would survive.
+  // Reset to the start (Terms tab, top of page) every time this screen comes into focus.
+  useFocusEffect(
+    useCallback(() => {
+      sectionY.current = {};
+      setActiveTab('terms');
+      setActiveSection(DOCS.terms.sections[0].id);
+      setShowScrollTop(false);
+      const id = requestAnimationFrame(() =>
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false })
+      );
+      return () => cancelAnimationFrame(id);
+    }, [])
+  );
 
   const handleBackPress = () => {
     try {
@@ -619,7 +642,7 @@ export default function PrivacyPage() {
           scrollEventThrottle={16}
           contentContainerStyle={[
             styles.scrollContentOuter,
-            { paddingBottom: isMobile ? SPACING.xxl : SPACING.huge },
+            { paddingBottom: (isMobile ? SPACING.xxl : SPACING.huge) + tabBarHeight },
           ]}
         >
           <View
@@ -663,7 +686,7 @@ export default function PrivacyPage() {
 
       {/* Back to top — right edge lines up with the content column */}
       {showScrollTop && (
-        <View pointerEvents="box-none" style={styles.scrollTopOuter}>
+        <View pointerEvents="box-none" style={[styles.scrollTopOuter, { bottom: tabBarHeight }]}>
           <View
             pointerEvents="box-none"
             style={[styles.scrollTopInner, isDesktop && { maxWidth: BODY_MAX_WIDTH }]}
@@ -966,11 +989,10 @@ const styles = StyleSheet.create({
   // Back to top
   scrollTopOuter: {
     position: 'absolute',
-    bottom: 0,
     left: 0,
     right: 0,
     alignItems: 'center',
-    paddingBottom: SPACING.xxxl,
+    paddingBottom: SPACING.lg,
   },
   scrollTopInner: {
     width: '100%',

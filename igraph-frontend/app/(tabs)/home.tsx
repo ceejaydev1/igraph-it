@@ -18,7 +18,7 @@ import {
   AccessibilityInfo,
   ImageSourcePropType,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { DIAGRAM_ICON_MAP, GenericDiagramGlyph } from '../../constants/diagramTypeIcons';
 import { useOnboardingTour } from '../../hooks/useOnboardingTour';
@@ -95,13 +95,31 @@ const COLORS = {
 
 const TABS: TabType[] = ['All', 'SDLC', 'UML'];
 
-const SUGGESTED_SEARCHES = ['Agile', 'Database', 'Flow'];
+const SUGGESTED_SEARCHES = ['Agile', 'Flow', 'Waterfall'];
 
-// Search covers the title, the type AND the tagline, so "database" finds the
-// ERD and "risk" finds the Spiral model. Every word has to match (any order).
+// Search matches diagram names only (UML and SDLC alike): the title plus its
+// initials, so "FDD" finds Functional Decomposition Diagram and "RAD" finds
+// Rapid Application Development. Descriptions and categories are not searched
+// (the tabs already filter by category). Every word has to match (any order).
 // Lower-cased once here instead of on every keystroke.
+const initialsOf = (title: string) =>
+  title
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word[0])
+    .join('');
+
+// Extra names people use that the initials don't cover.
+const EXTRA_ALIASES: Record<number, string> = {
+  4: 'er diagram',
+  7: 'uc',
+};
+
 const SEARCH_INDEX = new Map<number, string>(
-  DIAGRAMS.map((d) => [d.id, `${d.title} ${d.type} ${d.tagline}`.toLowerCase()])
+  DIAGRAMS.map((d) => [
+    d.id,
+    `${d.title} ${initialsOf(d.title)} ${EXTRA_ALIASES[d.id] ?? ''}`.toLowerCase(),
+  ])
 );
 
 const matchesQuery = (diagram: Diagram, query: string) => {
@@ -422,6 +440,51 @@ const PaperGrid = React.memo(({ type }: { type: Diagram['type'] }) => {
   );
 });
 
+// Staggered entrance for the grid. When the tab changes, each card fades and
+// rises into place a beat after the one before it, so the swap reads as
+// deliberate instead of a hard cut. The search bar and tabs stay still, and
+// cards that scroll into view later are left alone (only cards mounted or
+// re-triggered right after a tab switch animate).
+const ENTRANCE_WINDOW_MS = 700;
+const CardEntrance = React.memo(({
+  index,
+  switchedAt,
+  reduceMotion,
+  children,
+}: {
+  index: number;
+  switchedAt: number;
+  reduceMotion: boolean;
+  children: React.ReactNode;
+}) => {
+  const progress = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (reduceMotion || Date.now() - switchedAt > ENTRANCE_WINDOW_MS) {
+      progress.setValue(1);
+      return;
+    }
+    progress.setValue(0);
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      duration: 320,
+      delay: Math.min(index, 11) * 45,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [switchedAt, index, reduceMotion, progress]);
+
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+
+  return (
+    <Animated.View style={{ opacity: progress, transform: [{ translateY }] }}>
+      {children}
+    </Animated.View>
+  );
+});
+
 const DiagramCard = React.memo(({
   diagram,
   onPress,
@@ -507,7 +570,6 @@ const DiagramCard = React.memo(({
 
           <View style={styles.cardFooterRow}>
             <View style={[styles.cardTypeBadge, { backgroundColor: colors.light }]}>
-              <View style={[styles.cardTypeDot, { backgroundColor: colors.primary }]} />
               <Text style={[styles.cardTypeText, { color: colors.strong }]}>{type}</Text>
             </View>
           </View>
@@ -557,6 +619,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<TabType>('All');
   const [refreshing, setRefreshing] = useState(false);
   const inputRef = useRef<TextInput>(null);
+  const listRef = useRef<FlatList<Diagram>>(null);
   const router = useRouter();
   const reduceMotion = useReduceMotion();
   const clearFocus = useKeyboardFocus();
@@ -601,22 +664,41 @@ export default function Home() {
     if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
   }, [reduceMotion]);
 
-  // Switching tabs: the grid fades and slides up into place. Skipped for
-  // reduced motion. (Native driver: opacity + translateY only.)
-  const tabContentAnim = useRef(new Animated.Value(1)).current;
+  // Switching tabs replays the staggered card entrance (see CardEntrance).
+  const [tabSwitchedAt, setTabSwitchedAt] = useState(() => Date.now());
+
+  // The tab navigator keeps this screen mounted while you visit other nav
+  // items, so its scroll position would survive Home -> Account -> Home. Reset
+  // to the top and the All tab as the screen loses focus (invisible to the
+  // user). Opening a diagram sets keepScrollRef so Back from a diagram still
+  // returns you to the same tab and scroll position.
+  const keepScrollRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        if (keepScrollRef.current) {
+          keepScrollRef.current = false;
+          return;
+        }
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        setActiveTab('All');
+      };
+    }, [])
+  );
+
+  // Filtering by search also changes the list, so it returns to the top too.
+  useEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [searchQuery]);
 
   const handleTabChange = useCallback((tab: TabType) => {
-    if (!reduceMotion) {
-      tabContentAnim.setValue(0);
-      Animated.timing(tabContentAnim, {
-        toValue: 1,
-        duration: 280,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
-    }
+    if (tab === activeTab) return;
+    // Each tab starts at the top; otherwise the scroll position from the
+    // previous tab carries over and the new grid opens mid-list.
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
     setActiveTab(tab);
-  }, [animateLayout]);
+    setTabSwitchedAt(Date.now());
+  }, [activeTab]);
 
   // Search is live (it filters as you type), so Enter only needs to close the
   // keyboard. There is no separate search button.
@@ -665,6 +747,7 @@ export default function Home() {
   // everything) on every round trip. See diagram/[id].tsx's handleGoHome for
   // the other half of this same fix.
   const handleDiagramPress = useCallback((id: number) => {
+    keepScrollRef.current = true;
     router.navigate({
       pathname: `/(tabs)/diagram/${id}` as any,
     });
@@ -679,17 +762,19 @@ export default function Home() {
         { width: layout.cardWidth, alignSelf: layout.numColumns === 1 ? 'center' : 'stretch' },
       ]}
     >
-      <DiagramCard
-        diagram={item}
-        onPress={handleDiagramPress}
-        reduceMotion={reduceMotion}
-        // The Home tour's card-anatomy step anchors to the first rendered
-        // card — only ever the one at index 0 in the current filter/search
-        // state, so this can't collide with a second nativeID elsewhere.
-        nativeID={index === 0 ? 'tour-home-card-example' : undefined}
-      />
+      <CardEntrance index={index} switchedAt={tabSwitchedAt} reduceMotion={reduceMotion}>
+        <DiagramCard
+          diagram={item}
+          onPress={handleDiagramPress}
+          reduceMotion={reduceMotion}
+          // The Home tour's card-anatomy step anchors to the first rendered
+          // card — only ever the one at index 0 in the current filter/search
+          // state, so this can't collide with a second nativeID elsewhere.
+          nativeID={index === 0 ? 'tour-home-card-example' : undefined}
+        />
+      </CardEntrance>
     </View>
-  ), [layout.cardWidth, layout.numColumns, handleDiagramPress, reduceMotion]);
+  ), [layout.cardWidth, layout.numColumns, handleDiagramPress, reduceMotion, tabSwitchedAt]);
 
   const keyExtractor = useCallback((item: Diagram) => item.id.toString(), []);
 
@@ -704,7 +789,7 @@ export default function Home() {
       </View>
       <Text style={styles.emptyStateTitle}>No matching diagrams</Text>
       <Text style={styles.emptyStateText}>
-        Try a diagram name or a topic instead, or clear your filters.
+        Try a diagram name or its initials instead, or clear your filters.
       </Text>
       <View style={styles.chipsRow}>
         {SUGGESTED_SEARCHES.map((term) => (
@@ -769,9 +854,9 @@ export default function Home() {
               <TextInput
                 ref={inputRef}
                 style={styles.searchInput}
-                placeholder="Search by name or topic, like “database”"
+                placeholder="Search by name, like “Flowchart” or “RAD”"
                 placeholderTextColor={COLORS.muted}
-                accessibilityLabel="Search diagrams by name or topic"
+                accessibilityLabel="Search diagrams by name"
                 value={searchQuery}
                 onChangeText={setSearchQuery}
                 onSubmitEditing={handleSearchSubmit}
@@ -835,21 +920,12 @@ export default function Home() {
 
       {pinnedHeader}
 
-      <Animated.View
-        style={{
-          flex: 1,
-          opacity: tabContentAnim,
-          transform: [
-            {
-              translateY: tabContentAnim.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }),
-            },
-          ],
-        }}
-      >
       <FlatList
+        ref={listRef}
         data={filteredDiagrams}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
+        extraData={tabSwitchedAt}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={emptyState}
         showsVerticalScrollIndicator={false}
@@ -881,7 +957,6 @@ export default function Home() {
         windowSize={5}
         removeClippedSubviews={Platform.OS !== 'web'}
       />
-      </Animated.View>
     </View>
   );
 }
@@ -1207,15 +1282,9 @@ const styles = StyleSheet.create({
   cardTypeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 6,
-  },
-  cardTypeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   cardTypeText: {
     fontSize: 12,
